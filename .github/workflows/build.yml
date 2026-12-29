@@ -1,0 +1,30 @@
+name: Build iPhone app
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Estrai lo zip
+        run: |
+          unzip -q "$(ls VisionClaude*.zip | head -1)"
+          printf 'PRODUCT_BUNDLE_IDENTIFIER = com.panificio.visionclaude\nDEVELOPMENT_TEAM =\n' > visionclaude-ita/ClaudeVision/ios/Config/Local.xcconfig
+      - name: Prepara il progetto
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | grep -v beta | sort -V | tail -1)"
+          brew install xcodegen
+          cd visionclaude-ita/ClaudeVision/ios && xcodegen generate
+      - name: Compila
+        run: |
+          set -o pipefail
+          cd visionclaude-ita/ClaudeVision/ios
+          xcodebuild -project ClaudeVision.xcodeproj -scheme ClaudeVision -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee build.log | grep -E "error:|BUILD" || { tail -60 build.log; exit 1; }
+          mkdir Payload && cp -R build/Build/Products/Release-iphoneos/ClaudeVision.app Payload/
+          zip -qry ClaudeVision.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClaudeVision-ipa
+          path: visionclaude-ita/ClaudeVision/ios/ClaudeVision.ipa
